@@ -1,7 +1,7 @@
 import logging
 
 import torch
-
+import torch.nn.functional as F
 # import torchsort
 from torchmetrics.image import StructuralSimilarityIndexMeasure
 
@@ -50,14 +50,21 @@ def data_loss_insulation_score(true_hic_matrices, pred_hic_matrices):
 
 
 # decay along from diagonal
-def data_loss_decay(true_hic_matrices, pred_positions):
+def data_loss_decay(true_hic_matrices, pred_hic_matrices):
     """batch version"""
 
-    return torch.Tensor([0])
+    n = true_hic_matrices.size()[1]
+
+    true_prof = torch.stack([torch.diagonal(true_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)],
+                            dim=1)
+    pred_prof = torch.stack([torch.diagonal(pred_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)],
+                            dim=1)
+
+    return ((torch.log(1 + true_prof) - torch.log(1 + pred_prof)) ** 2).mean(dim=1)
 
 
 # SVD ranking?
-def data_loss_svd(true_hic_matrices, pred_positions):
+def data_loss_svd(true_hic_matrices, pred_hic_matrices):
     """batch version"""
 
     return torch.Tensor([0])
@@ -71,11 +78,30 @@ def loops_loss(true_hic_matrices, pred_positions):
 
 
 # compartments loss
-def compartments_loss(true_hic_matrices, pred_positions):
+def compartments_loss(true_hic_matrices, pred_hic_matrices):
     """batch version"""
 
-    return torch.Tensor([0])
+    def prepare_hic_matrices(hic_matrices):
+        hic_matrices = hic_matrices.double()
 
+        hic_matrices = 0.5 * (hic_matrices + hic_matrices.transpose(-1, -2))
+
+        scale = hic_matrices.abs().amax(dim=(-2, -1), keepdim=True)
+        hic_matrices = hic_matrices / scale.clamp_min(1e-8)
+
+        return hic_matrices
+
+    def get_pc1(hic_matrices):
+        _, eigenvectors = torch.linalg.eigh(hic_matrices)
+        return eigenvectors[..., -1]
+
+    with torch.no_grad():
+        true_pc1 = get_pc1(prepare_hic_matrices(true_hic_matrices))
+    pred_pc1 = get_pc1(prepare_hic_matrices(pred_hic_matrices))
+
+    similarity = F.cosine_similarity(true_pc1, pred_pc1)
+
+    return 1.0 - similarity.square()
 
 def rouse_loss(positions):
     """batch version"""
