@@ -4,6 +4,8 @@ import torch
 import torch.nn.functional as F
 # import torchsort
 from torchmetrics.image import StructuralSimilarityIndexMeasure
+from scipy.stats import pearsonr
+import numpy as np
 
 from chromatin3d.utils.misc import insulation_score
 
@@ -39,16 +41,6 @@ def data_loss_ssim(true_hic_matrices, pred_hic_matrices):
     return r
 
 
-# insulation score (take diagonal and average across perpendicular diagonals)
-def data_loss_insulation_score(true_hic_matrices, pred_hic_matrices):
-    """batch version"""
-
-    is_true = insulation_score(true_hic_matrices, 100)
-    is_pred = insulation_score(pred_hic_matrices, 100)
-
-    return ((is_true - is_pred) ** 2).sum(dim=1)
-
-
 # decay along from diagonal
 def data_loss_decay(true_hic_matrices, pred_hic_matrices):
     """batch version"""
@@ -63,22 +55,18 @@ def data_loss_decay(true_hic_matrices, pred_hic_matrices):
     return ((torch.log(1 + true_prof) - torch.log(1 + pred_prof)) ** 2).mean(dim=1)
 
 
-# SVD ranking?
-def data_loss_svd(true_hic_matrices, pred_hic_matrices):
+# insulation score (take diagonal and average across perpendicular diagonals)
+def data_loss_insulation_score(true_hic_matrices, pred_hic_matrices):
     """batch version"""
 
-    return torch.Tensor([0])
+    is_true = insulation_score(true_hic_matrices, 100)
+    is_pred = insulation_score(pred_hic_matrices, 100)
 
-
-# implement (convolution)
-def loops_loss(true_hic_matrices, pred_positions):
-    """batch version"""
-
-    return torch.Tensor([0])
+    return ((is_true - is_pred) ** 2).sum(dim=1)
 
 
 # compartments loss
-def compartments_loss(true_hic_matrices, pred_hic_matrices):
+def compartments_loss(true_hic_matrices, true_bw, pred_hic_matrices):
     """batch version"""
 
     def prepare_hic_matrices(hic_matrices):
@@ -97,11 +85,56 @@ def compartments_loss(true_hic_matrices, pred_hic_matrices):
 
     with torch.no_grad():
         true_pc1 = get_pc1(prepare_hic_matrices(true_hic_matrices))
+        t, p = pearsonr(true_pc1, true_bw, axis=1)
+        true_pc1 = torch.tensor(np.where(t[:, None] < 0, -true_pc1, true_pc1)).to(dtype=true_pc1.dtype)
+
     pred_pc1 = get_pc1(prepare_hic_matrices(pred_hic_matrices))
 
     similarity = F.cosine_similarity(true_pc1, pred_pc1)
 
     return 1.0 - similarity.square()
+
+
+# def make_loop_kernel(size=9, center_size=3):
+#     kernel = torch.zeros(size, size)
+#
+#     r = size // 2
+#     c = center_size // 2
+#
+#     # Positive centre
+#     kernel[r - c:r + c + 1, r - c:r + c + 1] = 1.0
+#
+#     # Negative surrounding background
+#     center_mask = kernel.bool()
+#     kernel[~center_mask] = -1.0
+#
+#     # Normalise both regions to represent averages
+#     kernel[center_mask] /= center_mask.sum()
+#     kernel[~center_mask] /= (~center_mask).sum()
+#
+#     return kernel[None, :, :]
+#
+#
+# def loop_response(matrix, kernel):
+#     pad = kernel.shape[-1] // 2
+#
+#     # Reflect padding avoids artificial zero-valued borders
+#     matrix = F.pad(matrix, (pad, pad, pad, pad), mode="reflect")
+#
+#     return F.conv2d(matrix, kernel)
+#
+#
+# # implement (convolution)
+# def loops_loss(true_hic_matrices, pred_hic_matrices):
+#     """batch version"""
+#
+#     kernel = make_loop_kernel(size=9, center_size=3)
+#
+#     target_response = loop_response(true_hic_matrices, kernel)
+#     pred_response = loop_response(pred_hic_matrices, kernel)
+#
+#     return F.mse_loss(target_response, pred_response)
+
 
 def rouse_loss(positions):
     """batch version"""
