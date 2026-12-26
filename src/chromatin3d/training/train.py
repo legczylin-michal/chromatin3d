@@ -5,8 +5,8 @@ import torch
 from tqdm import tqdm
 
 from chromatin3d.utils.conversions import normalise, pos_2_hic
+from chromatin3d.utils.losses import compartments_loss, rouse_loss, smoothness_loss
 from chromatin3d.utils.losses import data_loss_insulation_score as data_loss
-from chromatin3d.utils.losses import rouse_loss, smoothness_loss, compartments_loss
 from chromatin3d.utils.metrics import heatmap_correlation_metric, linker_length_metric, persistence_length_metric
 
 logger = logging.getLogger("chromatin3d")
@@ -19,10 +19,8 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
 
     model.to(device)
 
-    history_losses = {"data_losses": [], "rouse_losses": [], "smoothness_losses": [], "compartments_losses": [],
-                      "total_losses": []}
-    history_metrics = {"heatmap_correlation_metrics": [], "linker_length_mean_metrics": [],
-                       "linker_length_std_metrics": [], "persistence_length_metrics": []}
+    history_losses = {"data_losses": [], "rouse_losses": [], "smoothness_losses": [], "compartments_losses": [], "total_losses": []}
+    history_metrics = {"heatmap_correlation_metrics": [], "linker_length_mean_metrics": [], "linker_length_std_metrics": [], "persistence_length_metrics": []}
 
     patience_counter = 0
     for epoch in tqdm(range(epochs)):
@@ -80,9 +78,7 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
 
             total_l = coef[0] * data_l + coef[1] * rouse_l + coef[2] * smoothness_l + coef[3] * compartments_l
 
-            logger.debug(
-                {"data_l": data_l, "rouse_l": rouse_l, "smoothness_l": smoothness_l, "compartments_l": compartments_l,
-                 "total_l": total_l})
+            logger.debug({"data_l": data_l, "rouse_l": rouse_l, "smoothness_l": smoothness_l, "compartments_l": compartments_l, "total_l": total_l})
             logger.debug("parameters:")
             logger.debug([i for i in model.parameters()])
             logger.debug("")
@@ -103,7 +99,7 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
                     param_norm = p.grad.data.norm(2)
                     total_norm += param_norm.item() ** 2
 
-            total_norm = total_norm ** 0.5
+            total_norm = total_norm**0.5
             logger.debug(f"grad norm:{total_norm}")
             optimizer.step()
             logger.debug([i for i in model.parameters()])

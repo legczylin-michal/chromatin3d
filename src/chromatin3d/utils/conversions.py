@@ -19,7 +19,7 @@ def pos_2_hic(positions):
 
     distance_matrices = pos_2_matrix_spacial(positions)
 
-    return ((distance_matrices + 1e-8) ** -1.5).clamp(max=1)
+    return ((distance_matrices + 1) ** -1.5).clamp(max=1)
 
 
 def normalise(hic):

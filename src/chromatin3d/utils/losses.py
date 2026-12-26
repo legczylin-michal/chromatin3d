@@ -1,11 +1,12 @@
 import logging
 
+import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy.stats import pearsonr
+
 # import torchsort
 from torchmetrics.image import StructuralSimilarityIndexMeasure
-from scipy.stats import pearsonr
-import numpy as np
 
 from chromatin3d.utils.misc import insulation_score
 
@@ -47,10 +48,8 @@ def data_loss_decay(true_hic_matrices, pred_hic_matrices):
 
     n = true_hic_matrices.size()[1]
 
-    true_prof = torch.stack([torch.diagonal(true_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)],
-                            dim=1)
-    pred_prof = torch.stack([torch.diagonal(pred_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)],
-                            dim=1)
+    true_prof = torch.stack([torch.diagonal(true_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)], dim=1)
+    pred_prof = torch.stack([torch.diagonal(pred_hic_matrices, offset=d, dim1=1, dim2=2).mean(dim=1) for d in range(n)], dim=1)
 
     return ((torch.log(1 + true_prof) - torch.log(1 + pred_prof)) ** 2).mean(dim=1)
 
@@ -67,6 +66,7 @@ def data_loss_insulation_score(true_hic_matrices, pred_hic_matrices):
 
 # compartments loss
 def compartments_loss(true_hic_matrices, true_bw, pred_hic_matrices):
+    # not hic matrix, positions
     """batch version"""
 
     def prepare_hic_matrices(hic_matrices):
@@ -85,7 +85,7 @@ def compartments_loss(true_hic_matrices, true_bw, pred_hic_matrices):
 
     with torch.no_grad():
         true_pc1 = get_pc1(prepare_hic_matrices(true_hic_matrices))
-        t, p = pearsonr(true_pc1, true_bw, axis=1)
+        t, _ = pearsonr(true_pc1, true_bw, axis=1)
         true_pc1 = torch.tensor(np.where(t[:, None] < 0, -true_pc1, true_pc1)).to(dtype=true_pc1.dtype)
 
     pred_pc1 = get_pc1(prepare_hic_matrices(pred_hic_matrices))
@@ -93,6 +93,10 @@ def compartments_loss(true_hic_matrices, true_bw, pred_hic_matrices):
     similarity = F.cosine_similarity(true_pc1, pred_pc1)
 
     return 1.0 - similarity.square()
+
+
+def density_loss():
+    return
 
 
 # def make_loop_kernel(size=9, center_size=3):
