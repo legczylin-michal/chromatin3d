@@ -2,38 +2,39 @@
 name = "chromatin3d"
 version = "0.1.0"
 description = "Chromatin 3D Structure Prediction with Physics-Informed Neural Networks (PINNs)"
-authors = [
-    {name = "Michał Legczylin",email = "legczylin.michal@gmail.com"},
-    {name = "Sevastianos Korsak"},
-    {name = "Dariusz Plewczyński"}
-]
+authors = [{ name = "Michał Legczylin", email = "legczylin.michal@gmail.com" },
+    { name = "Sevastianos Korsak" },
+    { name = "Dariusz Plewczyński" }]
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = [
-    "torch (>=2.14.1,<3.0.0)",
-    "pandas (>=3.0.6,<4.0.0)",
-    "tqdm (>=4.70.1,<5.0.0)",
-    "torchmetrics (>=1.9.0,<2.0.0)",
-    "numpy (>=2.5.3,<3.0.0)",
-    "scipy (>=1.18.1,<2.0.0)",
-    "matplotlib (>=3.11.2,<4.0.0)",
-    "scikit-learn (>=1.9.1,<2.0.0)",
-    "ipympl (>=0.10.0,<0.11.0)",
-]
 
 [tool.poetry]
-packages = [{include = "chromatin3d", from = "src"}]
+packages = [{ include = "chromatin3d", from = "src" }]
+
+[tool.poetry.dependencies]
+numpy = "^2.5.5"
+scikit-learn = "^1.10.0"
+torch = { version = "^2.16.0", source = "pytorch-cpu" }
+pandas = "^3.1.2"
+pybigwig = "^0.3.30"
+tqdm = "^4.70.2"
+torchmetrics = "^1.9.0"
+matplotlib = "^3.11.2"
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
 
 [dependency-groups]
-dev = [
-    "ruff (>=0.16.10,<0.17.0)",
-    "mypy (>=2.4.0,<3.0.0)",
-    "notebook (>=7.6.3,<8.0.0)"
-]
+dev = ["ruff (>=0.17.8,<0.18.0)",
+    "mypy (>=2.5.0,<3.0.0)",
+    "notebook (>=7.7.0,<8.0.0)",
+    "ipympl (>=0.10.0,<0.11.0)"]
 
 [tool.ruff]
 line-length = 200

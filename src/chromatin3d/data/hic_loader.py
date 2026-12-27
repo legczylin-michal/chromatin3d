@@ -2,8 +2,8 @@ import logging
 from pathlib import Path
 
 import numpy as np
-# import pandas as pd
-# import pyBigWig
+import pandas as pd
+import pyBigWig
 import torch
 from sklearn.model_selection import train_test_split
 from torch.utils.data import Dataset, DataLoader, Subset
@@ -11,58 +11,58 @@ from torch.utils.data import Dataset, DataLoader, Subset
 logger = logging.getLogger("chromatin3d")
 
 
-# def cut_hic(path2hic, path2bw, chrom, binsize, number_of_samples):
-#     p2hic = Path(path2hic).absolute()
-#     p2bw = Path(path2bw).absolute()
-#
-#     target_path = p2hic.parent / p2hic.stem
-#     target_path.mkdir(exist_ok=True)
-#
-#     df = pd.read_table(p2hic, header=None)
-#     df.columns = ["source", "target", "count"]
-#
-#     rng = np.random.default_rng()
-#
-#     pairs = set()
-#
-#     for _ in range(number_of_samples):
-#         index = rng.integers(min(df["source"].min(), df["target"].min()), max(df["source"].max(), df["target"].max()) - 576 * binsize)
-#
-#         pairs.add((index.item(), (index + 576 * binsize).item()))
-#
-#     bw = pyBigWig.open(p2bw)
-#
-#     for i, (a, b) in enumerate(pairs):
-#         frame = df[(df["source"] >= a) & (df["target"] <= b)]
-#
-#         frame["source"] //= binsize
-#         frame["target"] //= binsize
-#
-#         min_v = min(frame["source"].min(), frame["target"].min())
-#
-#         frame["source"] -= min_v
-#         frame["target"] -= min_v
-#
-#         result = np.zeros(shape=(576, 576), dtype=np.float32)
-#
-#         for j in range(len(frame)):
-#             result[frame["source"].iloc[j], frame["target"].iloc[j]] = int(frame["count"].iloc[j])
-#             result[frame["target"].iloc[j], frame["source"].iloc[j]] = int(frame["count"].iloc[j])
-#
-#         values = []
-#         for start in range(a, b, binsize):
-#             end = min(start + binsize, b)
-#
-#             mean_value = bw.stats(chrom, start, end, type="mean", exact=True)[0]
-#
-#             values.append(mean_value)
-#
-#         np.save(target_path / f"{p2hic.stem}_bw_{i}", values)
-#         np.save(target_path / f"{p2hic.stem}_hic_{i}", result)
-#
-#     bw.close()
-#
-#     return
+def cut_hic(path2hic, path2bw, chrom, binsize, number_of_samples):
+    p2hic = Path(path2hic).absolute()
+    p2bw = Path(path2bw).absolute()
+
+    target_path = p2hic.parent / p2hic.stem
+    target_path.mkdir(exist_ok=True)
+
+    df = pd.read_table(p2hic, header=None)
+    df.columns = ["source", "target", "count"]
+
+    rng = np.random.default_rng()
+
+    pairs = set()
+
+    for _ in range(number_of_samples):
+        index = rng.integers(min(df["source"].min(), df["target"].min()), max(df["source"].max(), df["target"].max()) - 576 * binsize)
+
+        pairs.add((index.item(), (index + 576 * binsize).item()))
+
+    bw = pyBigWig.open(p2bw)
+
+    for i, (a, b) in enumerate(pairs):
+        frame = df[(df["source"] >= a) & (df["target"] <= b)]
+
+        frame["source"] //= binsize
+        frame["target"] //= binsize
+
+        min_v = min(frame["source"].min(), frame["target"].min())
+
+        frame["source"] -= min_v
+        frame["target"] -= min_v
+
+        result = np.zeros(shape=(576, 576), dtype=np.float32)
+
+        for j in range(len(frame)):
+            result[frame["source"].iloc[j], frame["target"].iloc[j]] = int(frame["count"].iloc[j])
+            result[frame["target"].iloc[j], frame["source"].iloc[j]] = int(frame["count"].iloc[j])
+
+        values = []
+        for start in range(a, b, binsize):
+            end = min(start + binsize, b)
+
+            mean_value = bw.stats(chrom, start, end, type="mean", exact=True)[0]
+
+            values.append(mean_value)
+
+        np.save(target_path / f"{p2hic.stem}_bw_{i}", values)
+        np.save(target_path / f"{p2hic.stem}_hic_{i}", result)
+
+    bw.close()
+
+    return
 
 
 class HiCDataset(Dataset):
