@@ -16,4 +16,4 @@ data/
 !.env.example
 
 chromatin3d.log
-model.pth
+models/

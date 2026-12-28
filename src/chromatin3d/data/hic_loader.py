@@ -16,7 +16,12 @@ def cut_hic(path2hic, path2bw, chrom, binsize, number_of_samples):
     p2bw = Path(path2bw).absolute()
 
     target_path = p2hic.parent / p2hic.stem
+    target_path_hic = target_path / "hic"
+    target_path_bw = target_path / "bw"
+
     target_path.mkdir(exist_ok=True)
+    target_path_hic.mkdir(exist_ok=True)
+    target_path_bw.mkdir(exist_ok=True)
 
     df = pd.read_table(p2hic, header=None)
     df.columns = ["source", "target", "count"]
@@ -57,8 +62,8 @@ def cut_hic(path2hic, path2bw, chrom, binsize, number_of_samples):
 
             values.append(mean_value)
 
-        np.save(target_path / f"{p2hic.stem}_bw_{i}", values)
-        np.save(target_path / f"{p2hic.stem}_hic_{i}", result)
+        np.save(target_path_bw  / f"{p2hic.stem}_bw_{i}", values)
+        np.save(target_path_hic / f"{p2hic.stem}_hic_{i}", result)
 
     bw.close()
 
@@ -107,6 +112,9 @@ def split(p_root_path, random_state=None):
 
 
 if __name__ == "__main__":
-    # cut_hic("F:/_/D/SCIENCE/STUDIES/masters/thesis/chromatin3d/data/ENCFF216QQM/ENCFF216QQM_chr1_5kbp.txt", 5000, 100)
+    cut_hic(
+        '/home/michael/Science/Studies/masters/thesis/chromatin3d/data/ENCFF216QQM/ENCFF216QQM_chr1_250kbp.txt',
+        "/home/michael/Science/Studies/masters/thesis/chromatin3d/data/ENCFF216QQM/ENCFF220LEI.bigWig",
+        "chr1", 250000, 10)
 
     pass

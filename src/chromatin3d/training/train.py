@@ -3,10 +3,10 @@ import logging
 import pandas as pd
 import torch
 from tqdm import tqdm
+import numpy as np
 
 from chromatin3d.utils.conversions import normalise, pos_2_hic
-from chromatin3d.utils.losses import compartments_loss, rouse_loss, smoothness_loss
-from chromatin3d.utils.losses import data_loss_insulation_score as data_loss
+from chromatin3d.utils.losses import tad_loss, compartments_loss, rouse_loss, smoothness_loss
 from chromatin3d.utils.metrics import heatmap_correlation_metric, linker_length_metric, persistence_length_metric
 
 logger = logging.getLogger("chromatin3d")
@@ -14,16 +14,16 @@ logger = logging.getLogger("chromatin3d")
 torch.autograd.set_detect_anomaly(True)
 
 
-def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patience=3):
+def train(model, optim, train_loader, valid_loader, binsize, num_epochs, num_repeats, patience=3):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     model.to(device)
 
-    history_losses = {"data_losses": [], "rouse_losses": [], "smoothness_losses": [], "compartments_losses": [], "total_losses": []}
-    history_metrics = {"heatmap_correlation_metrics": [], "linker_length_mean_metrics": [], "linker_length_std_metrics": [], "persistence_length_metrics": []}
+    history_losses = {"tad": [], "compartments": [], "rouse": [], "smoothness": [], "total": []}
+    history_metrics = {"heatmap_correlation": [], "linker_length_mean": [], "linker_length_std": [], "persistence_length": []}
 
     patience_counter = 0
-    for epoch in tqdm(range(epochs)):
+    for epoch in tqdm(range(num_epochs)):
         if patience_counter >= patience:
             logger.debug("Patience triggered. End of learning")
             break
@@ -32,16 +32,16 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
         model.train()
 
         # accumulated losses in one epoch
-        data_a_l = 0
+        tad_a_l = 0
+        compartments_a_l = 0
         rouse_a_l = 0
         smoothness_a_l = 0
-        compartments_a_l = 0
         total_a_l = 0
 
         # iterate over batches
         for input_hic, input_bw in train_loader:
             input_hic = input_hic.to(device)
-            optimizer.zero_grad()
+            optim.zero_grad()
 
             # losses in one batch
             rouse_l = 0
@@ -49,74 +49,50 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
 
             # generate several 3D structures
             hic = []
-            for _ in range(repeats):
+            for _ in range(num_repeats):
                 outputs = model(input_hic)
-
-                logger.debug(f"repeat nr {_}")
-                logger.debug(f"outputs: {outputs}")
-                logger.debug(f"are there nans in outputs?: {outputs.isnan().any()}")
-                logger.debug("")
 
                 hic.append(pos_2_hic(outputs))
 
                 rouse_l += rouse_loss(outputs)
                 smoothness_l += smoothness_loss(outputs)
             hic = torch.stack(hic).mean(dim=0)
-            logger.debug(f"hic: {hic}")
-            logger.debug(f"are there any nans in hic?: {hic.isnan().any()}")
-            logger.debug("")
 
             # averaged losses in one batch
-            data_l = data_loss(normalise(input_hic), normalise(hic)).mean()
+            tad_l = tad_loss(normalise(input_hic), normalise(hic)).mean()
             compartments_l = compartments_loss(normalise(input_hic), input_bw, normalise(hic)).mean()
-            rouse_l = (rouse_l / repeats).mean()
-            smoothness_l = (smoothness_l / repeats).mean()
+            rouse_l = (rouse_l / num_repeats).mean()
+            smoothness_l = (smoothness_l / num_repeats).mean()
 
             # total loss to be optimised, convex combination
-            coef = torch.Tensor([1, 100, 20, 10])
-            coef /= coef.norm()
+            s = 1 / (1 + (30000 / binsize)**3)
+            w_eig = 2 * s
+            w_ins = max(2 * (1 - s), 0.25)
 
-            total_l = coef[0] * data_l + coef[1] * rouse_l + coef[2] * smoothness_l + coef[3] * compartments_l
+            coef = {"tad_l": w_ins, "compartments_l": w_eig, "rouse_l": 0.5, "smoothness_l": 0.5}
+            coef_norm = torch.tensor(list(coef.values())).norm()
+            for key, value in coef.items():
+                coef[key] = value / coef_norm
 
-            logger.debug({"data_l": data_l, "rouse_l": rouse_l, "smoothness_l": smoothness_l, "compartments_l": compartments_l, "total_l": total_l})
-            logger.debug("parameters:")
-            logger.debug([i for i in model.parameters()])
-            logger.debug("")
-
-            logger.debug(f"loss:{total_l.item()}")
-            logger.debug(f"loss finite:{torch.isfinite(total_l)}")
-            logger.debug("")
+            total_l = coef["tad_l"] * tad_l + coef["compartments_l"] * compartments_l + coef["rouse_l"] * rouse_l + coef["smoothness_l"] * smoothness_l
 
             total_l.backward()
-            for name, p in model.named_parameters():
-                if p.grad is not None and not torch.isfinite(p.grad).all():
-                    logger.debug(f"bad grad:{name}")
-                    break
 
-            total_norm = 0
-            for p in model.parameters():
-                if p.grad is not None:
-                    param_norm = p.grad.data.norm(2)
-                    total_norm += param_norm.item() ** 2
-
-            total_norm = total_norm**0.5
-            logger.debug(f"grad norm:{total_norm}")
-            optimizer.step()
-            logger.debug([i for i in model.parameters()])
+            optim.step()
 
             # update accumulated losses
-            data_a_l += data_l.item()
+            tad_a_l += tad_l.item()
+            compartments_a_l += compartments_l.item()
             rouse_a_l += rouse_l.item()
             smoothness_a_l += smoothness_l.item()
-            compartments_a_l += compartments_l.item()
             total_a_l += total_l.item()
 
         # update history of losses
-        history_losses["data_losses"].append(data_a_l / len(train_loader))
-        history_losses["rouse_losses"].append(rouse_a_l / len(train_loader))
-        history_losses["smoothness_losses"].append(smoothness_a_l / len(train_loader))
-        history_losses["compartments_losses"].append(compartments_a_l / len(train_loader))
-        history_losses["total_losses"].append(total_a_l / len(train_loader))
+        history_losses["tad"].append(tad_a_l / len(train_loader))
+        history_losses["compartments"].append(compartments_a_l / len(train_loader))
+        history_losses["rouse"].append(rouse_a_l / len(train_loader))
+        history_losses["smoothness"].append(smoothness_a_l / len(train_loader))
+        history_losses["total"].append(total_a_l / len(train_loader))
 
         ## validation phase
         model.eval()
@@ -140,7 +116,7 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
 
                 # generate several 3D structures
                 hic = []
-                for _ in range(repeats):
+                for _ in range(num_repeats):
                     outputs = model(input_hic)
 
                     hic.append(pos_2_hic(outputs))
@@ -153,9 +129,9 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
 
                 # averaged metrics in one batch
                 heatmap_correlation_m = heatmap_correlation_metric(input_hic, hic).mean()
-                linker_length_mean_m = (linker_length_mean_m / repeats).mean()
-                linker_length_std_m = (linker_length_std_m / repeats).mean()
-                persistence_length_m = (persistence_length_m / repeats).mean()
+                linker_length_mean_m = (linker_length_mean_m / num_repeats).mean()
+                linker_length_std_m = (linker_length_std_m / num_repeats).mean()
+                persistence_length_m = (persistence_length_m / num_repeats).mean()
 
                 # update accumulated metrics
                 heatmap_correlation_a_m += heatmap_correlation_m.item()
@@ -164,9 +140,9 @@ def train(model, optimizer, train_loader, valid_loader, epochs, repeats, patienc
                 persistence_length_a_m += persistence_length_m.item()
 
         # update history of metrics
-        history_metrics["heatmap_correlation_metrics"].append(heatmap_correlation_a_m / len(valid_loader))
-        history_metrics["linker_length_mean_metrics"].append(linker_length_mean_a_m / len(valid_loader))
-        history_metrics["linker_length_std_metrics"].append(linker_length_std_a_m / len(valid_loader))
-        history_metrics["persistence_length_metrics"].append(persistence_length_a_m / len(valid_loader))
+        history_metrics["heatmap_correlation"].append(heatmap_correlation_a_m / len(valid_loader))
+        history_metrics["linker_length_mean"].append(linker_length_mean_a_m / len(valid_loader))
+        history_metrics["linker_length_std"].append(linker_length_std_a_m / len(valid_loader))
+        history_metrics["persistence_length"].append(persistence_length_a_m / len(valid_loader))
 
     return pd.DataFrame(history_losses), pd.DataFrame(history_metrics)
