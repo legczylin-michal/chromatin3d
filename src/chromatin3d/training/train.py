@@ -69,7 +69,7 @@ def train(model, optim, train_loader, valid_loader, binsize, num_epochs, num_rep
             w_eig = 2 * s
             w_ins = max(2 * (1 - s), 0.25)
 
-            coef = {"tad_l": w_ins, "compartments_l": w_eig, "rouse_l": 0.5, "smoothness_l": 0.5}
+            coef = {"tad_l": w_ins, "compartments_l": w_eig, "rouse_l": 4, "smoothness_l": 3}
             coef_norm = torch.tensor(list(coef.values())).norm()
             for key, value in coef.items():
                 coef[key] = value / coef_norm
